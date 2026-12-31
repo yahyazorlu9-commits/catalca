@@ -1248,17 +1248,19 @@ camera.onwheel=e=>{
 };
 camera.onpointerdown=e=>{
   if(e.button!==0)return;
+  if(e.pointerType==='touch')stopTour();
   camera.setPointerCapture(e.pointerId);
   contacts.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(contacts.size===1){
-    drag={x:e.clientX,y:e.clientY,px:panX,py:panY,moved:false,time:performance.now()};
+    drag={x:e.clientX,y:e.clientY,moved:false,time:performance.now()};
     camera.classList.add('dragging');
   }else if(contacts.size===2){
     drag=null;pinch=distance();
   }
 };
 camera.onpointermove=e=>{
-  if(!contacts.has(e.pointerId))return;
+  const previous=contacts.get(e.pointerId);
+  if(!previous)return;
   contacts.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(contacts.size===2){
     const d=distance();
@@ -1269,23 +1271,32 @@ camera.onpointermove=e=>{
   if(!drag)return;
   const x=e.clientX-drag.x,y=e.clientY-drag.y;
   if(!drag.moved && Math.hypot(x,y)<6)return;
-  drag.moved=true;
   stopTour();
-  panX=drag.px+x;panY=drag.py+y;
+  // Incremental deltas let the user reverse direction immediately at an edge.
+  panX+=drag.moved?e.clientX-previous.x:x;
+  panY+=drag.moved?e.clientY-previous.y:y;
+  drag.moved=true;
   updateFrame();
 };
 function release(e){
-  contacts.delete(e.pointerId);
+  if(!contacts.delete(e.pointerId))return;
+  if(contacts.size===1){
+    const [point]=contacts.values();
+    drag={...point,moved:true,time:0};
+    return;
+  }
   if(contacts.size)return;
   camera.classList.remove('dragging');
   if(drag&&e.type==='pointerup'){
     const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
     if(!drag.moved && hiddenUI)setClean(false);
-    else if(zoom===1&&Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.5&&performance.now()-drag.time<410)step(dx<0?1:-1);
+    // Touch and pen drags always stay in the current room, even at the edges.
+    else if(e.pointerType==='mouse'&&!compactView.matches&&bounds()[0]===0&&zoom===1&&
+      Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.5&&performance.now()-drag.time<410)step(dx<0?1:-1);
   }
   drag=null;
 }
-camera.onpointerup=camera.onpointercancel=release;
+camera.onpointerup=camera.onpointercancel=camera.onlostpointercapture=release;
 camera.ondblclick=e=>zoomAt(zoom>1?1:2,e.clientX,e.clientY);
 const full=$('#fullscreen');
 if(!document.fullscreenEnabled&&!document.webkitFullscreenEnabled)full.hidden=true;
